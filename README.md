@@ -145,3 +145,5 @@ Multi-z volumetric Spotiflow (`smfish_3d`) lives on branch `3d` only.
 ## Exploratory unpatterned LNP tracking
 
 Full-field ND2 detection, tracking, annotated movies and intensity-distribution plots are documented in [scripts/exploratory/unpatterned_lnp](scripts/exploratory/unpatterned_lnp/README.md). These dataset-specific scripts preserve the Spotiflow, Picasso and btrack analysis runs; they are separate from the patterned ROI workflow above.
+
+For reviewed cell regions, see [four-metric cell-body traces](scripts/exploratory/unpatterned_lnp/region_traces/README.md) for the non-punctum background measurement and plotting from acquisition timestamps.
