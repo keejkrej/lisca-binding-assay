@@ -1056,7 +1056,7 @@ dependencies = [
  "csv",
  "font-kit",
  "marray 1.0.0 (git+https://github.com/keejkrej/marray-rs?rev=af67ac2d833f55e069f286022d0a0de0b9547bfb)",
- "mplot 1.0.0",
+ "mplot 1.0.0 (git+https://github.com/keejkrej/mplot-rs?rev=83081b15bcb7bffc0e9cea9d78eeebe85bd321d8)",
  "picasso",
  "rayon",
  "rust_xlsxwriter",
@@ -1179,6 +1179,7 @@ dependencies = [
 [[package]]
 name = "mplot"
 version = "1.0.0"
+source = "git+https://github.com/keejkrej/mplot-rs?rev=83081b15bcb7bffc0e9cea9d78eeebe85bd321d8#83081b15bcb7bffc0e9cea9d78eeebe85bd321d8"
 dependencies = [
  "num-traits",
  "plotters",
