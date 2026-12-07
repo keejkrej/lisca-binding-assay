@@ -147,3 +147,12 @@ Multi-z volumetric Spotiflow (`smfish_3d`) lives on branch `3d` only.
 Full-field ND2 detection, tracking, annotated movies and intensity-distribution plots are documented in [scripts/exploratory/unpatterned_lnp](scripts/exploratory/unpatterned_lnp/README.md). These dataset-specific scripts preserve the Spotiflow, Picasso and btrack analysis runs; they are separate from the patterned ROI workflow above.
 
 For reviewed cell regions, see [four-metric cell-body traces](scripts/exploratory/unpatterned_lnp/region_traces/README.md) for the non-punctum background measurement and plotting from acquisition timestamps.
+
+## Workspace trace colors
+
+Samples take a technical ink from the zero-based `assay.json` sample order.
+The cycle wraps after eight samples. In order, the inks are `#007C9A`,
+`#A86400`, `#BA3F2B`, `#007A64`, `#4056A6`, `#64751D`, `#9B426B`,
+and `#4D687C`. Individual traces use 35% opacity. The summary uses a 24%
+IQR band in the sample ink, an opaque solid median in a darker shade, and
+an opaque dashed mean in the ink two positions ahead in the cycle.
