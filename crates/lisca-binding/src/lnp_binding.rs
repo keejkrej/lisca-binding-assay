@@ -14,7 +14,7 @@ use mplot::prelude::{
     AxesStyle, Figure, FigureBuilder, FillBetweenStyle, GridPos, LegendStyle, LineDash, LineStyle,
     SaveOptions, Size, TickFormat,
 };
-use mplot::Color;
+use mplot::{Color, Theme};
 use picasso::prelude::{
     detect_spots_u16_slice, spot_counts, BindingDetectConfig, BindingSpot, CameraInfo, GaussModel,
     SpotFitMethod,
@@ -601,7 +601,6 @@ fn binding_position(path: &Path) -> Result<u32, String> {
 #[derive(Debug, Clone)]
 struct TracePanel {
     sample: usize,
-    paths: Vec<PathBuf>,
     traces: Vec<Vec<(f64, f64)>>,
     y_values: Vec<f64>,
 }
@@ -652,11 +651,9 @@ fn load_binding_panels(
             .collect::<Vec<_>>();
         let entry = grouped.entry(sample).or_insert_with(|| TracePanel {
             sample,
-            paths: Vec::new(),
             traces: Vec::new(),
             y_values: Vec::new(),
         });
-        entry.paths.push(path.clone());
         entry.traces.extend(traces);
         entry.y_values.extend(y_values);
     }
@@ -856,6 +853,7 @@ fn figure_size_for_grid(nrows: usize, ncols: usize) -> (f64, f64) {
 fn figure_builder_for_grid(nrows: usize, ncols: usize) -> FigureBuilder {
     let (width_in, height_in) = figure_size_for_grid(nrows, ncols);
     Figure::builder()
+        .theme(Theme::Technical)
         .size(Size::inches(width_in, height_in))
         .label_fontsize(LABEL_FONTSIZE)
         .tick_fontsize(TICK_FONTSIZE)
@@ -863,11 +861,37 @@ fn figure_builder_for_grid(nrows: usize, ncols: usize) -> FigureBuilder {
         .gaps(0.16, 0.22)
 }
 
-fn trace_line_style(color_name: &str, alpha: f64) -> LineStyle {
-    LineStyle::new()
-        .color(Color::hex(color_name))
-        .alpha(alpha)
-        .width(1.5)
+const TRACE_ALPHA: f64 = 0.35;
+const IQR_ALPHA: f64 = 0.24;
+
+fn sample_color(sample: usize) -> Color {
+    Color::TECHNICAL[sample % Color::TECHNICAL.len()]
+}
+
+fn median_color(ink: Color) -> Color {
+    // Darken the sample ink so the median and the IQR also have distinct legend keys.
+    let [red, green, blue] =
+        [ink.r, ink.g, ink.b].map(|channel| (u16::from(channel) * 3 / 4) as u8);
+    Color::rgb(red, green, blue)
+}
+
+fn count_axes(axes: AxesStyle, low: f64, high: f64) -> AxesStyle {
+    let first = low.floor().max(0.0) as u64;
+    let last = (high.ceil() as u64).max(first.saturating_add(1));
+    let span = last - first;
+    let step = span.div_ceil(5).max(1);
+    let counts: Vec<_> = (0..=span / step)
+        .map(|index| first + index * step)
+        .collect();
+    let ticks: Vec<_> = counts.iter().map(|&count| count as f64).collect();
+    let labels: Vec<_> = counts.iter().map(u64::to_string).collect();
+    // TODO: Use TickFormat::Integer when the mplot pin exposes it.
+    axes.y_range(first as f64, last as f64)
+        .y_tick_labels(&ticks, &labels)
+}
+
+fn trace_line_style(color: Color, alpha: f64) -> LineStyle {
+    LineStyle::new().color(color).alpha(alpha).width(1.5)
 }
 
 fn save_figure(figure: &Figure, path: &Path, pad_inches: f64) -> Result<(), String> {
@@ -892,36 +916,6 @@ fn sample_label(sample: usize, mapping: &SampleMapping) -> String {
 fn sample_subplot_title(sample: usize, trace_count: usize, mapping: &SampleMapping) -> String {
     let label = sample_label(sample, mapping);
     format!("{label} ({trace_count} traces)")
-}
-
-fn sample_trace_naming_haystack(
-    sample: usize,
-    paths: &[PathBuf],
-    mapping: &SampleMapping,
-) -> String {
-    let mut parts = vec![sample_label(sample, mapping)];
-    for path in paths {
-        if let Some(name) = path.file_name().and_then(|value| value.to_str()) {
-            parts.push(name.to_string());
-        }
-    }
-    parts.join(" ")
-}
-
-fn trace_color_alpha(haystack: &str) -> (&'static str, f64) {
-    let lower = haystack.to_lowercase();
-    let color = if lower.contains("egfp") || lower.contains("gfp") {
-        "green"
-    } else if lower.contains("mcherry") {
-        "red"
-    } else if lower.contains("yfp") {
-        "yellow"
-    } else if lower.contains("bfp") {
-        "blue"
-    } else {
-        "gray"
-    };
-    (color, 0.1)
 }
 
 fn subplot_grid_shape(panel_count: usize) -> (usize, usize) {
@@ -1104,11 +1098,7 @@ fn write_subplot_grid(
             .flat_map(|trace| trace.iter().map(|point| point.0))
             .fold(0.0f64, f64::max)
             * interval;
-        let (color, alpha) = trace_color_alpha(&sample_trace_naming_haystack(
-            panel.sample,
-            &panel.paths,
-            mapping,
-        ));
+        let color = sample_color(panel.sample);
         let title = sample_subplot_title(panel.sample, panel.traces.len(), mapping);
         let traces = panel.traces.clone();
         let y_label = y_label.to_string();
@@ -1118,9 +1108,10 @@ fn write_subplot_grid(
             for trace in &traces {
                 let x: Vec<f64> = trace.iter().map(|(time, _)| time * interval).collect();
                 let y: Vec<f64> = trace.iter().map(|(_, value)| *value).collect();
-                panel.line(&x, &y, trace_line_style(color, alpha));
+                panel.line(&x, &y, trace_line_style(color, TRACE_ALPHA));
             }
             let mut axes = AxesStyle::new()
+                .despine()
                 .title(title)
                 .x_label("time (min)")
                 .y_label(y_label)
@@ -1128,6 +1119,8 @@ fn write_subplot_grid(
                 .x_range(0.0, max_t.max(interval));
             if y_scientific {
                 axes = axes.y_tick_format(TickFormat::Scientific);
+            } else {
+                axes = count_axes(axes, y_low, y_high);
             }
             panel.axes(axes);
         });
@@ -1161,11 +1154,8 @@ fn write_summary_subplot_grid(
 
     for (index, panel) in panels.iter().enumerate() {
         let (y_low, y_high) = ylim_for_panel(index);
-        let (color, _alpha) = trace_color_alpha(&sample_trace_naming_haystack(
-            panel.sample,
-            &panel.paths,
-            mapping,
-        ));
+        let color = sample_color(panel.sample);
+        let mean_color = sample_color(panel.sample + 2);
         let y_label = y_label.to_string();
         let y_scientific = y_label.contains("intensity");
         let summary = summaries.get(index).and_then(|value| value.as_ref());
@@ -1183,23 +1173,23 @@ fn write_summary_subplot_grid(
                     &summary.q25,
                     &summary.q75,
                     FillBetweenStyle::new()
-                        .color(Color::hex(color))
-                        .alpha(0.25)
+                        .color(color)
+                        .alpha(IQR_ALPHA)
                         .label("IQR"),
                 );
                 p.line(
                     &summary.t_minutes,
                     &summary.median,
-                    trace_line_style(color, 1.0)
-                        .width(1.8)
+                    trace_line_style(median_color(color), 1.0)
+                        .width(2.4)
                         .dash(LineDash::Solid)
                         .label("median"),
                 );
                 p.line(
                     &summary.t_minutes,
                     &summary.mean,
-                    trace_line_style(color, 1.0)
-                        .width(1.5)
+                    trace_line_style(mean_color, 1.0)
+                        .width(2.0)
                         .dash(LineDash::Dashed)
                         .label("mean"),
                 );
@@ -1214,6 +1204,7 @@ fn write_summary_subplot_grid(
             };
 
             let mut axes = AxesStyle::new()
+                .despine()
                 .title(title)
                 .x_label("time (min)")
                 .y_label(y_label)
@@ -1221,6 +1212,8 @@ fn write_summary_subplot_grid(
                 .x_range(0.0, max_t);
             if y_scientific {
                 axes = axes.y_tick_format(TickFormat::Scientific);
+            } else {
+                axes = count_axes(axes, y_low, y_high);
             }
             if show_legend && summary.is_some() {
                 axes = axes.legend(LegendStyle::show());
@@ -1318,6 +1311,43 @@ mod tests {
             signal: vec![1],
             segmentation: 0,
         }])
+    }
+
+    #[test]
+    fn summary_uses_sample_ink_and_distinct_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("summary.svg");
+        let panel = TracePanel {
+            sample: 1,
+            traces: vec![
+                vec![(0.0, 1.0), (1.0, 2.0)],
+                vec![(0.0, 2.0), (1.0, 4.0)],
+                vec![(0.0, 6.0), (1.0, 8.0)],
+            ],
+            y_values: vec![],
+        };
+        let summary = sample_summary_curves(&panel.traces, 10.0);
+        write_summary_subplot_grid(
+            &[panel],
+            &[summary],
+            &path,
+            "spots",
+            &SampleMapping::default(),
+            |_| (0.0, 10.0),
+        )
+        .unwrap();
+
+        let svg = std::fs::read_to_string(path).unwrap();
+        assert!(svg.contains("fill=\"#F4F7FA\""));
+        assert!(svg.contains("fill=\"#FBFDFF\""));
+        assert!(svg.contains("stroke=\"#56718D\""));
+        // Assay sample 1 is amber even in a single-panel figure.
+        assert!(svg
+            .lines()
+            .any(|line| { line.contains("fill=\"#A86400\"") && line.contains("opacity=\"0.239") }));
+        assert!(svg.contains("stroke=\"#7E4B00\"")); // dark amber median
+        assert!(svg.contains("stroke=\"#007A64\"")); // teal mean
+        assert_eq!(sample_color(9), sample_color(1));
     }
 
     #[test]
